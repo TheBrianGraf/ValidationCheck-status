@@ -78,6 +78,11 @@ function recentUptime(history: History, id: string, since: number): number | nul
   return runs.length ? runs.filter((e) => e.c[id]![0] === 1).length / runs.length : null;
 }
 
+/** How many runs finished in the last 24 hours. The page states this instead of a fixed interval. */
+export function checksInLastDay(history: History, now: number): number {
+  return history.recent.filter((e) => e.t > now - DAY && e.t <= now).length;
+}
+
 function median(values: number[]): number | null {
   if (!values.length) return null;
   const s = [...values].sort((a, b) => a - b);
@@ -101,7 +106,7 @@ export function buildStatus(history: History, now: number, incidents: Incident[]
   const order: State[] = ["down", "degraded", "unknown", "operational"];
   const open = incidents.filter((i) => i.status !== "resolved");
   const overall = order.find((s) => components.some((c) => c.state === s && s !== "unknown")) ?? "operational";
-  return { updated: new Date(now).toISOString(), overall: open.length && overall === "operational" ? "degraded" : overall, components, incidents };
+  return { updated: new Date(now).toISOString(), checksLastDay: checksInLastDay(history, now), overall: open.length && overall === "operational" ? "degraded" : overall, components, incidents };
 }
 
 function page(s: ReturnType<typeof buildStatus>): string {
@@ -139,7 +144,7 @@ a{color:inherit}.brand{font-weight:700;font-size:18px;text-decoration:none}.mute
 .bars{display:flex;gap:2px;margin:10px 0 4px}.d{flex:1;height:28px;border-radius:2px;background:var(--none)}.d.ok{background:var(--ok)}.d.warn{background:var(--warn)}.d.bad{background:var(--bad)}
 .legend{display:flex;justify-content:space-between}.inc{border-bottom:1px solid var(--line);padding:14px 0}.inc:last-child{border:0}.inc h3{margin:0;font-size:16px}
 </style></head><body><main>
-<header><a class="brand" href="https://validationcheck.net">ValidationCheck <span class="muted">Status</span></a><span class="muted">Updated ${new Date(s.updated).toUTCString()} · checks every hour · <a href="status.json">JSON</a></span></header>
+<header><a class="brand" href="https://validationcheck.net">ValidationCheck <span class="muted">Status</span></a><span class="muted">Updated ${new Date(s.updated).toUTCString()} · ${s.checksLastDay} ${s.checksLastDay === 1 ? "check" : "checks"} in the 24 hours up to then · <a href="status.json">JSON</a></span></header>
 <div class="banner ${banner[1]}">${banner[0]}</div>
 ${s.incidents.some((i) => i.status !== "resolved") ? `<h2>Current incidents</h2><div class="card">${incidents}</div>` : ""}
 ${groups
@@ -155,7 +160,7 @@ ${groups
   )
   .join("")}
 ${s.incidents.some((i) => i.status === "resolved") ? `<h2>Past incidents</h2><div class="card">${incidents}</div>` : ""}
-<p class="muted">Checks run from GitHub Actions against production in test mode and don't depend on our own infrastructure. Questions: <a href="mailto:support@validationcheck.net">support@validationcheck.net</a></p>
+<p class="muted">Checks run from GitHub Actions a few times a day, at irregular intervals, against production in test mode. They don't depend on our own infrastructure, and a short outage between checks may not appear here. Questions: <a href="mailto:support@validationcheck.net">support@validationcheck.net</a></p>
 </main></body></html>`;
 }
 

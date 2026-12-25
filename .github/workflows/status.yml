@@ -1,23 +1,35 @@
-# Public status page (status.validationcheck.net), deliberately off Cloudflare: every hour this
+# Public status page (status.validationcheck.net), deliberately off Cloudflare: this
 # runs test-mode synthetic checks against production and publishes the page to GitHub Pages
 # (gh-pages branch). Needs the repository secret VC_TEST_KEY (a production vc_test_ key).
-# GitHub may run scheduled workflows a few minutes late under load.
+# The cron asks for hourly runs, but GitHub drops most of them: expect 1 to 6 a day, hours apart. The
+# page therefore states how many checks actually ran. A failed check opens an issue that mentions
+# the owner and fails the run (scripts/status/alert.ts).
 name: Status page
 
 on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "Test alerting: make this check fail. The page isn't updated."
+        type: choice
+        default: none
+        options: [none, website, dashboard, api, email, phone, ip, domain, account]
   push:
     branches: [main]
     paths: ["scripts/status/**"]
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: status-page
   cancel-in-progress: false
+
+env:
+  SIMULATE_FAILURE: ${{ inputs.simulate_failure != 'none' && inputs.simulate_failure || '' }}
 
 jobs:
   check:
@@ -46,9 +58,11 @@ jobs:
         run: npx --yes tsx@4.21.0 scripts/status/synthetic-check.ts > run.json
 
       - name: Build the page
+        if: env.SIMULATE_FAILURE == ''
         run: npx --yes tsx@4.21.0 scripts/status/build-page.ts run.json site
 
       - name: Publish
+        if: env.SIMULATE_FAILURE == ''
         run: |
           cd site
           git config user.name "status-bot"
@@ -61,4 +75,12 @@ jobs:
           git push -q --force origin gh-pages
 
       - name: Verify status-site HTTPS
+        if: env.SIMULATE_FAILURE == ''
         run: curl --fail --silent --show-error --head --max-time 20 https://status.validationcheck.net/
+
+      # Last, so a failed check is on the page before it fails the run. Runs after a failed step too.
+      - name: Alert on failed checks
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npx --yes tsx@4.21.0 scripts/status/alert.ts run.json

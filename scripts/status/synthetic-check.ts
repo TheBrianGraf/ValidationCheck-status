@@ -3,8 +3,9 @@
 //   VC_TEST_KEY=vc_test_… npx tsx scripts/status/synthetic-check.ts > run.json
 //   API_BASE / APP_BASE / SITE_BASE override the URLs (for staging or local).
 //
-// Prints one JSON run: { at, checks: [{ id, ok, status, ms, error? }] }. Always exits 0 so a failed
-// check is recorded rather than stopping the workflow.
+// Prints one JSON run: { at, checks: [{ id, ok, status, ms, error? }] }. A failed check still
+// exits 0 so it reaches the page; alert.ts then alerts and fails the workflow.
+// SIMULATE_FAILURE=<component id> sends that one check to an unreachable host, to test alerting.
 
 export const COMPONENTS = [
   { id: "website", name: "Website", group: "Website and dashboard" },
@@ -29,11 +30,12 @@ const API = (process.env.API_BASE ?? "https://api.validationcheck.net").replace(
 const APP = (process.env.APP_BASE ?? "https://app.validationcheck.net").replace(/\/$/, "");
 const SITE = (process.env.SITE_BASE ?? "https://validationcheck.net").replace(/\/$/, "");
 const KEY = process.env.VC_TEST_KEY ?? "";
+const SIMULATE = process.env.SIMULATE_FAILURE ?? "";
 
 async function probe(id: string, url: string, init: RequestInit = {}, expect: (status: number, body: unknown) => string | null = (s) => (s === 200 ? null : `HTTP ${s}`)): Promise<Check> {
   const started = Date.now();
   try {
-    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000), redirect: "manual" });
+    const res = await fetch(id === SIMULATE ? "https://simulated-outage.invalid/" : url, { ...init, signal: AbortSignal.timeout(15_000), redirect: "manual" });
     const text = await res.text();
     let body: unknown = text;
     try {
@@ -64,6 +66,7 @@ function lookup(id: string, path: string, input: unknown, action: string): Promi
 
 export async function runChecks(): Promise<{ at: number; checks: Check[] }> {
   if (!KEY.startsWith("vc_test_")) throw new Error("Set VC_TEST_KEY to a vc_test_ key.");
+  if (SIMULATE && !COMPONENTS.some((c) => c.id === SIMULATE)) throw new Error(`Unknown component in SIMULATE_FAILURE: ${SIMULATE}`);
   const checks = await Promise.all([
     probe("website", `${SITE}/`),
     probe("dashboard", `${APP}/login`),
